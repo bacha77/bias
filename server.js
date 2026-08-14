@@ -203,8 +203,6 @@ app.get('/api/market-data', async (req, res) => {
         // Fetch Polygon Data
         const poly = await getPolygonData();
 
-        const generateBias = () => Math.random() > 0.5 ? "BULLISH" : "BEARISH";
-
         // 5. NYSE TICK Divergence (Approximated via SPY Snapshot Momentum)
         let tickBias = "NEUTRAL";
         let tickData = {};
