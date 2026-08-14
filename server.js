@@ -3,7 +3,7 @@ const cors = require('cors');
 const path = require('path');
 const sqlite3 = require('sqlite3').verbose();
 const app = express();
-const PORT = 8081; // Using 8081 so it doesn't conflict with 8080 lottery app
+const PORT = process.env.PORT || 8081; // Allows cloud hosts like Render to inject their own port
 
 app.use(cors());
 app.use(express.json());
