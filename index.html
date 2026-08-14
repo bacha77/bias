@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>B.I.A.S. Automation Engine</title>
+    <link rel="stylesheet" href="style.css">
+    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700&display=swap" rel="stylesheet">
+</head>
+<body>
+    <div class="dashboard">
+        <header>
+            <h1>B.I.A.S. // AUTOMATION ENGINE</h1>
+            <div class="status-bar">
+                <span class="status-dot pulsing"></span> SYSTEM ONLINE
+            </div>
+        </header>
+
+        <main class="engine-core">
+            <div class="panel control-panel">
+                <h3>EXECUTION CONTROL</h3>
+                <div class="master-switch">
+                    <div id="master-light" class="traffic-light"></div>
+                    <div id="light-status-text">SYSTEM STANDBY. WAITING FOR CONFLUENCE.</div>
+                </div>
+                
+                <div class="settings-panel" style="margin-top: 20px; text-align: left;">
+                    <h4>ALERT SETTINGS</h4>
+                    <label for="webhook-url" style="font-size: 0.9em; color: var(--neon-green-dim);">Discord Webhook URL:</label>
+                    <input type="text" id="webhook-url" placeholder="https://discord.com/api/webhooks/..." style="width: 100%; padding: 8px; margin-top: 5px; background: #111; color: #fff; border: 1px solid var(--neon-green-dim); font-family: 'Courier New', Courier, monospace;">
+                </div>
+
+                <div class="manual-override">
+                    <button id="test-simulate-btn" class="btn">SIMULATE MANUAL CHECK</button>
+                </div>
+            </div>
+
+            <div class="panel checklist-panel">
+                <h3>THE 3-SECOND MENTAL CHECKLIST</h3>
+                <ul id="strategy-checklist">
+                    <li data-check="gex">
+                        <span class="checkbox"></span> GEX Profile (Zero-Gamma)
+                        <span class="data-hud" id="hud-gex">[WAITING FOR DATA]</span>
+                    </li>
+                    <li data-check="dix">
+                        <span class="checkbox"></span> DIX & Dark Pool Prints
+                        <span class="data-hud" id="hud-dix">[WAITING FOR DATA]</span>
+                    </li>
+                    <li data-check="heatmap">
+                        <span class="checkbox"></span> Limit Order Heatmap
+                        <span class="data-hud" id="hud-heatmap">[WAITING FOR DATA]</span>
+                    </li>
+                    <li data-check="vix">
+                        <span class="checkbox"></span> VIX Term Structure
+                        <span class="data-hud" id="hud-vix">[WAITING FOR DATA]</span>
+                    </li>
+                    <li data-check="tick">
+                        <span class="checkbox"></span> NYSE TICK Divergence
+                        <span class="data-hud" id="hud-tick">[WAITING FOR DATA]</span>
+                    </li>
+                    <li data-check="vanna">
+                        <span class="checkbox"></span> Vanna & Charm (Dealer Greeks)
+                        <span class="data-hud" id="hud-vanna">[WAITING FOR DATA]</span>
+                    </li>
+                    <li data-check="vp">
+                        <span class="checkbox"></span> Volume Profile (POC)
+                        <span class="data-hud" id="hud-vp">[WAITING FOR DATA]</span>
+                    </li>
+                    <li data-check="delta">
+                        <span class="checkbox"></span> Cumulative Delta Divergence
+                        <span class="data-hud" id="hud-delta">[WAITING FOR DATA]</span>
+                    </li>
+                </ul>
+            </div>
+            
+            <!-- SPY MOVERS MODULE -->
+            <div class="panel spy-movers-panel">
+                <h3>SPY MOVERS // LIVE TELEMETRY</h3>
+                <div class="spy-cards-grid">
+                    
+                    <!-- Card 1: GEX -->
+                    <div class="spy-card" id="card-gex">
+                        <div class="spy-card-title">Zero-Gamma Level</div>
+                        <div class="spy-card-value" id="val-gex">--</div>
+                        <div class="spy-card-desc" id="desc-gex">Awaiting data...</div>
+                    </div>
+
+                    <!-- Card 2: DIX -->
+                    <div class="spy-card" id="card-dix">
+                        <div class="spy-card-title">Dark Pool Magnet</div>
+                        <div class="spy-card-value" id="val-dix">--</div>
+                        <div class="spy-card-desc" id="desc-dix">Awaiting data...</div>
+                    </div>
+
+                    <!-- Card 3: Heatmap -->
+                    <div class="spy-card" id="card-heatmap">
+                        <div class="spy-card-title">Liquidity Magnet</div>
+                        <div class="spy-card-value" id="val-heatmap">--</div>
+                        <div class="spy-card-desc" id="desc-heatmap">Awaiting data...</div>
+                    </div>
+
+                    <!-- Card 4: VIX -->
+                    <div class="spy-card" id="card-vix">
+                        <div class="spy-card-title">Volatility Term</div>
+                        <div class="spy-card-value" id="val-vix">--</div>
+                        <div class="spy-card-desc" id="desc-vix">Awaiting data...</div>
+                    </div>
+
+                    <!-- Card 5: TICK -->
+                    <div class="spy-card" id="card-tick">
+                        <div class="spy-card-title">TICK Divergence</div>
+                        <div class="spy-card-value" id="val-tick">--</div>
+                        <div class="spy-card-desc" id="desc-tick">Awaiting data...</div>
+                    </div>
+
+                    <!-- Card 6: Vanna -->
+                    <div class="spy-card" id="card-vanna">
+                        <div class="spy-card-title">Vanna & Charm</div>
+                        <div class="spy-card-value" id="val-vanna">--</div>
+                        <div class="spy-card-desc" id="desc-vanna">Awaiting data...</div>
+                    </div>
+
+                    <!-- Card 7: Volume Profile -->
+                    <div class="spy-card" id="card-vp">
+                        <div class="spy-card-title">Point of Control (POC)</div>
+                        <div class="spy-card-value" id="val-vp">--</div>
+                        <div class="spy-card-desc" id="desc-vp">Awaiting data...</div>
+                    </div>
+
+                    <!-- Card 8: Cumulative Delta -->
+                    <div class="spy-card" id="card-delta">
+                        <div class="spy-card-title">Order Flow (Delta)</div>
+                        <div class="spy-card-value" id="val-delta">--</div>
+                        <div class="spy-card-desc" id="desc-delta">Awaiting data...</div>
+                    </div>
+
+                </div>
+            </div>
+            
+            <!-- SPY INTERACTIVE CHART -->
+            <div class="panel chart-panel" style="padding: 0; overflow: hidden;">
+                <!-- Institutional Custom Header -->
+                <div class="chart-custom-header">
+                    <div class="chart-header-top">
+                        <div class="chart-title">
+                            <span style="color: var(--neon-green);">►</span> LIVE CANDLESTICK &mdash; INSTITUTIONAL LEVELS
+                        </div>
+                        <div class="chart-badges">
+                            <span class="badge badge-standby">STANDBY - as of Thu 4:00 PM ET</span>
+                            <span class="badge badge-red">EMA 8 < 21</span>
+                            <span class="badge badge-green">VWAP ▲ ABOVE</span>
+                        </div>
+                        <div class="chart-toggles">
+                            <span><span class="toggle-dot" style="background:#b388ff;"></span> EMA</span>
+                            <span><span class="toggle-dot" style="background:#ffd54f;"></span> FVG</span>
+                            <span><span class="toggle-dot" style="background:#4fc3f7;"></span> VWAP+D</span>
+                            <span><span class="toggle-dot" style="background:#ce93d8;"></span> DP Blocks</span>
+                            <span><span class="toggle-dot" style="background:#ffb74d;"></span> Liq Map</span>
+                        </div>
+                    </div>
+                    
+                    <div class="chart-levels-bar">
+                        <div class="level-item">
+                            <span class="level-label">PDH</span>
+                            <span class="level-val" style="color: var(--neon-red);">774.90</span>
+                        </div>
+                        <div class="level-item">
+                            <span class="level-label">M.OPEN</span>
+                            <span class="level-val" style="color: #ffd54f;">774.87</span>
+                        </div>
+                        <div class="level-item">
+                            <span class="level-label">VWAP</span>
+                            <span class="level-val" style="color: var(--neon-green);">777.22</span>
+                        </div>
+                        <div class="level-item">
+                            <span class="level-label">PDL</span>
+                            <span class="level-val" style="color: var(--neon-red);">771.28</span>
+                        </div>
+                        <div class="level-item">
+                            <span class="level-label">CALL WALL</span>
+                            <span class="level-val" style="color: #4fc3f7;">782.00</span>
+                        </div>
+                        <div class="level-item">
+                            <span class="level-label">PUT WALL</span>
+                            <span class="level-val" style="color: #4fc3f7;">760.00</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- TradingView Widget BEGIN -->
+                <div class="tradingview-widget-container" style="height: 550px; width: 100%;">
+                    <div id="tradingview_spy" style="height: calc(100% - 32px); width: 100%;"></div>
+                    <script type="text/javascript" src="https://s3.tradingview.com/tv.js"></script>
+                    <script type="text/javascript">
+                    new TradingView.widget(
+                    {
+                    "autosize": true,
+                    "symbol": "AMEX:SPY",
+                    "interval": "5",
+                    "timezone": "America/New_York",
+                    "theme": "dark",
+                    "style": "1",
+                    "locale": "en",
+                    "enable_publishing": false,
+                    "backgroundColor": "#050505",
+                    "gridColor": "rgba(255, 255, 255, 0.03)",
+                    "hide_top_toolbar": true,
+                    "hide_legend": false,
+                    "save_image": false,
+                    "container_id": "tradingview_spy",
+                    "toolbar_bg": "rgba(0, 0, 0, 0)",
+                    "withdateranges": true,
+                    "hide_volume": false,
+                    "studies": [
+                        "MAExp@tv-basicstudies",
+                        "VWAP@tv-basicstudies"
+                    ],
+                    "studies_overrides": {
+                        "moving average exponential.plot.color": "#b388ff",
+                        "vwap.vwap.color": "#00ff88"
+                    }
+                    }
+                    );
+                    </script>
+                </div>
+                <!-- TradingView Widget END -->
+            </div>
+            
+            <div class="panel logs-panel">
+                <h3>EXECUTION LOGS</h3>
+                <div id="logs" class="terminal-logs">
+                    <div>[SYSTEM] Automation Engine Initialized. Monitoring feeds...</div>
+                </div>
+            </div>
+        </main>
+    </div>
+
+    <script src="app.js"></script>
+</body>
+</html>
