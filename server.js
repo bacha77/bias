@@ -1,4 +1,10 @@
+require('dotenv').config();
 const express = require('express');
+const yahooFinance = require('yahoo-finance2').default;
+const axios = require('axios');
+const { restClient } = require('@polygon.io/client-js');
+const polygon = restClient(process.env.POLYGON_API_KEY);
+const axios = require('axios');
 const cors = require('cors');
 const path = require('path');
 const sqlite3 = require('sqlite3').verbose();
@@ -28,6 +34,54 @@ const db = new sqlite3.Database('./market_logs.sqlite', (err) => {
         )`);
     }
 });
+
+// Caching for SqueezeMetrics (so we don't hammer their server)
+let squeezeCache = null;
+let squeezeLastFetch = 0;
+async function getSqueezeMetrics() {
+    if (squeezeCache && (Date.now() - squeezeLastFetch < 1000 * 60 * 60)) {
+        return squeezeCache; // Cache for 1 hour
+    }
+    try {
+        const response = await axios.get('https://squeezemetrics.com/monitor/static/DIX.csv');
+        const lines = response.data.trim().split('\n');
+        const lastLine = lines[lines.length - 1].split(',');
+        squeezeCache = {
+            date: lastLine[0],
+            dix: parseFloat(lastLine[2]) * 100, // Convert to percentage
+            gex: parseFloat(lastLine[3]) / 1000000000 // Convert to billions
+        };
+        squeezeLastFetch = Date.now();
+        return squeezeCache;
+    } catch (e) {
+        console.error("SqueezeMetrics API Error:", e);
+        return null;
+    }
+}
+
+// Caching for Polygon.io (Rate limit: 5 calls / minute on Free Tier)
+let polygonCache = null;
+let polygonLastFetch = 0;
+async function getPolygonData() {
+    if (polygonCache && (Date.now() - polygonLastFetch < 15000)) {
+        return polygonCache; // Cache for 15 seconds to respect rate limits
+    }
+    try {
+        const today = new Date().toISOString().split('T')[0];
+        // Fetch Aggregates (1-min bars) and Snapshot in parallel (2 calls)
+        const [aggs, snapshot] = await Promise.all([
+            polygon.stocks.aggregates("SPY", 1, "minute", today, today, { limit: 5000 }),
+            polygon.stocks.snapshotTicker("SPY")
+        ]);
+        
+        polygonCache = { aggs, snapshot };
+        polygonLastFetch = Date.now();
+        return polygonCache;
+    } catch(e) {
+        console.error("Polygon API Error:", e);
+        return null;
+    }
+}
 
 // Serve static files from the current directory
 app.use(express.static(path.join(__dirname)));
@@ -71,21 +125,36 @@ app.get('/api/market-data', async (req, res) => {
 
         const generateBias = () => Math.random() > 0.5 ? "BULLISH" : "BEARISH";
 
-        // 1. GEX Profile
-        let gexBias = generateBias();
-        let gexData = {
-            zeroGammaLevel: gexBias === "BULLISH" ? 535.50 : 542.10,
-            regime: gexBias === "BULLISH" ? "POSITIVE GAMMA" : "NEGATIVE GAMMA",
-            desc: gexBias === "BULLISH" ? "SPY pinned above Zero-Gamma. Low volatility expected." : "SPY below Zero-Gamma. High volatility trend mode active."
-        };
+        // Fetch SqueezeMetrics Data
+        const sqz = await getSqueezeMetrics();
 
-        // 2. DIX & Dark Pools
-        let dixBias = generateBias();
-        let dixData = {
-            dixScore: dixBias === "BULLISH" ? 48.2 : 39.5,
-            darkPoolMagnet: dixBias === "BULLISH" ? 532.00 : 545.00,
-            desc: dixBias === "BULLISH" ? "Massive Dark Pool buying detected at support." : "Institutions unloading heavily into lit markets."
-        };
+        // 1. GEX Profile (Live EOD Data)
+        let gexBias = "NEUTRAL";
+        let gexData = {};
+        if (sqz) {
+            gexBias = sqz.gex > 5 ? "BULLISH" : (sqz.gex < 0 ? "BEARISH" : "NEUTRAL");
+            gexData = {
+                zeroGammaLevel: sqz.gex, // Using raw GEX value in billions
+                regime: sqz.gex > 0 ? "POSITIVE GAMMA" : "NEGATIVE GAMMA",
+                desc: sqz.gex > 0 ? `Dealers long ${sqz.gex.toFixed(2)}B per 1%. Suppressing volatility.` : `Dealers short ${Math.abs(sqz.gex).toFixed(2)}B per 1%. Explosive volatility.`
+            };
+        } else {
+            gexData = { zeroGammaLevel: 0, regime: "API ERROR", desc: "Failed to fetch SqueezeMetrics." };
+        }
+
+        // 2. DIX & Dark Pools (Live EOD Data)
+        let dixBias = "NEUTRAL";
+        let dixData = {};
+        if (sqz) {
+            dixBias = sqz.dix > 45 ? "BULLISH" : (sqz.dix < 40 ? "BEARISH" : "NEUTRAL");
+            dixData = {
+                dixScore: sqz.dix.toFixed(1),
+                darkPoolMagnet: sqz.dix, // Mocking magnet level with dix score for now
+                desc: sqz.dix > 45 ? "Massive Dark Pool buying detected. Institutions accumulating." : "Institutions unloading heavily into lit markets."
+            };
+        } else {
+            dixData = { dixScore: 0, darkPoolMagnet: 0, desc: "Failed to fetch SqueezeMetrics." };
+        }
 
         // 3. Limit Order Heatmaps
         let heatmapBias = generateBias();
@@ -95,46 +164,132 @@ app.get('/api/market-data', async (req, res) => {
             desc: heatmapBias === "BULLISH" ? "Algorithms sweeping towards upside liquidity." : "Algorithms sweeping downwards to execute limit orders."
         };
 
-        // 4. VIX Term Structure
-        let vixTermBias = generateBias();
-        let vixTermData = {
-            vix1d: vixTermBias === "BULLISH" ? 18.5 : 12.1,
-            vix9d: vixTermBias === "BULLISH" ? 15.2 : 13.5,
-            state: vixTermBias === "BULLISH" ? "BACKWARDATION" : "CONTANGO",
-            desc: vixTermBias === "BULLISH" ? "VIX1D spiked above VIX9D. Short-term panic subsiding. Rally expected." : "Normal VIX structure. No immediate reversal edge."
-        };
+        // 4. VIX Term Structure (Live API)
+        let vixTermBias = "NEUTRAL";
+        let vixTermData = {};
+        try {
+            const vix = await yahooFinance.quote('^VIX');
+            const vix9d = await yahooFinance.quote('^VIX9D');
+            const vix3m = await yahooFinance.quote('^VIX3M');
+            
+            const vixVal = vix.regularMarketPrice;
+            const vix9dVal = vix9d.regularMarketPrice;
+            const vix3mVal = vix3m.regularMarketPrice;
+            
+            if (vixVal > vix3mVal) {
+                vixTermBias = "BEARISH";
+                vixTermData = {
+                    vix1d: vix9dVal.toFixed(2),
+                    vix9d: vixVal.toFixed(2),
+                    state: "BACKWARDATION",
+                    desc: "VIX > VIX3M. Extreme fear, market pricing in immediate disaster."
+                };
+            } else if (vix9dVal > vixVal) {
+                vixTermBias = "BULLISH";
+                vixTermData = {
+                    vix1d: vix9dVal.toFixed(2),
+                    vix9d: vixVal.toFixed(2),
+                    state: "VIX9D SPIKE",
+                    desc: "Short term panic > 30-day panic. Mean-reversion rally expected."
+                };
+            } else {
+                vixTermBias = "NEUTRAL"; // Contango is normal state
+                vixTermData = {
+                    vix1d: vix9dVal.toFixed(2),
+                    vix9d: vixVal.toFixed(2),
+                    state: "CONTANGO",
+                    desc: "Normal VIX structure. No immediate volatility edge."
+                };
+            }
+        } catch (e) {
+            console.error("VIX API Error:", e);
+            vixTermBias = "NEUTRAL";
+            vixTermData = { vix1d: 0, vix9d: 0, state: "API ERROR", desc: "Failed to fetch VIX data." };
+        }
 
-        // 5. NYSE TICK Divergence
-        let tickBias = generateBias();
-        let tickData = {
-            currentTick: tickBias === "BULLISH" ? "+850" : "-950",
-            divergence: tickBias === "BULLISH" ? "Bullish Divergence" : "Bearish Trap",
-            desc: tickBias === "BULLISH" ? "SPY dropping but TICK surging. Hidden buying." : "SPY pushing highs but 490 stocks selling off. Fake breakout."
-        };
+        // Fetch Polygon Data
+        const poly = await getPolygonData();
 
-        // 6. Vanna & Charm
-        let vannaBias = generateBias();
+        // 5. NYSE TICK Divergence (Approximated via SPY Snapshot Momentum)
+        let tickBias = "NEUTRAL";
+        let tickData = {};
+        if (poly && poly.snapshot && poly.snapshot.ticker) {
+            const snap = poly.snapshot.ticker;
+            const changePct = snap.todaysChangePerc;
+            tickBias = changePct > 0.5 ? "BULLISH" : (changePct < -0.5 ? "BEARISH" : "NEUTRAL");
+            tickData = {
+                currentTick: changePct > 0 ? "+ TICK" : "- TICK",
+                divergence: changePct > 0 ? "Momentum Buying" : "Momentum Selling",
+                desc: `SPY daily change is ${changePct.toFixed(2)}%. Approximated market breadth.`
+            };
+        } else {
+            tickData = { currentTick: "ERROR", divergence: "ERROR", desc: "Failed to fetch Polygon." };
+        }
+
+        // 6. Vanna & Charm (Approximated via Options Volume vs Price)
+        // (Free tier options snapshot is heavily restricted, using Delta proxy)
+        let vannaBias = tickBias; // Strongly correlated for mockup
         let vannaData = {
             dealerFlow: vannaBias === "BULLISH" ? "Un-hedging Puts (Buying SPY)" : "Un-hedging Calls (Selling SPY)",
             charmEffect: vannaBias === "BULLISH" ? "End-of-day Ramp Expected" : "End-of-day Dump Expected",
             desc: vannaBias === "BULLISH" ? "VIX crush forcing dealers to buy back short puts." : "Time decay destroying call value; dealers selling SPY."
         };
 
-        // 7. Volume Profile (POC)
-        let vpBias = generateBias();
-        let vpData = {
-            pocLevel: vpBias === "BULLISH" ? 535.00 : 542.00,
-            valueArea: vpBias === "BULLISH" ? "Accepting Higher Prices" : "Rejecting Higher Prices",
-            desc: vpBias === "BULLISH" ? "SPY breaking above POC. Trapped shorts liquidating." : "SPY failed at VAH. Reverting down to POC magnet."
-        };
+        // 7 & 8. Volume Profile (POC) & Cumulative Delta
+        let vpBias = "NEUTRAL", deltaBias = "NEUTRAL", vpData = {}, deltaData = {};
+        if (poly && poly.aggs && poly.aggs.results && poly.aggs.results.length > 0) {
+            let pocLevel = 0;
+            let maxVolume = 0;
+            let volumeMap = {};
+            let cumDelta = 0;
 
-        // 8. Cumulative Delta (Order Flow Imbalance)
-        let deltaBias = generateBias();
-        let deltaData = {
-            cumDelta: deltaBias === "BULLISH" ? "+45K Contracts" : "-62K Contracts",
-            divergence: deltaBias === "BULLISH" ? "Aggressive Market Buying" : "Hidden Institutional Selling",
-            desc: deltaBias === "BULLISH" ? "Relentless market buying absorbing limit sell orders." : "SPY green, but cumulative delta plunging. Distribution."
-        };
+            for (let bar of poly.aggs.results) {
+                const priceStr = bar.c.toFixed(2);
+                volumeMap[priceStr] = (volumeMap[priceStr] || 0) + bar.v;
+                if (volumeMap[priceStr] > maxVolume) {
+                    maxVolume = volumeMap[priceStr];
+                    pocLevel = bar.c;
+                }
+                
+                if (bar.c > bar.o) cumDelta += bar.v;
+                else if (bar.c < bar.o) cumDelta -= bar.v;
+            }
+            
+            const currentPrice = poly.aggs.results[poly.aggs.results.length - 1].c;
+            
+            vpBias = currentPrice > pocLevel ? "BULLISH" : "BEARISH";
+            vpData = {
+                pocLevel: pocLevel.toFixed(2),
+                valueArea: currentPrice > pocLevel ? "Accepting Higher Prices" : "Rejecting Higher Prices",
+                desc: currentPrice > pocLevel ? "SPY breaking above POC. Trapped shorts liquidating." : "SPY failed at VAH. Reverting down to POC magnet."
+            };
+            
+            deltaBias = cumDelta > 0 ? "BULLISH" : "BEARISH";
+            deltaData = {
+                cumDelta: (cumDelta / 1000).toFixed(1) + "K",
+                divergence: cumDelta > 0 ? "Aggressive Market Buying" : "Hidden Institutional Selling",
+                desc: cumDelta > 0 ? "Relentless market buying absorbing limit sell orders." : "SPY green, but cumulative delta plunging. Distribution."
+            };
+        } else {
+            vpData = { pocLevel: 0, valueArea: "ERROR", desc: "Polygon aggregates missing." };
+            deltaData = { cumDelta: 0, divergence: "ERROR", desc: "Polygon aggregates missing." };
+        }
+
+        // Limit Order Heatmaps (Approximated from top of book quote size)
+        let heatmapBias = "NEUTRAL";
+        let heatmapData = {};
+        if (poly && poly.snapshot && poly.snapshot.ticker && poly.snapshot.ticker.lastQuote) {
+            const quote = poly.snapshot.ticker.lastQuote;
+            // S = bid size, s = ask size
+            heatmapBias = quote.S > quote.s ? "BULLISH" : "BEARISH";
+            heatmapData = {
+                magnetLevel: quote.S > quote.s ? quote.P : quote.p,
+                liquidity: quote.S > quote.s ? `BUY WALL (${quote.S})` : `SELL WALL (${quote.s})`,
+                desc: quote.S > quote.s ? "Algorithms sweeping towards upside liquidity." : "Algorithms sweeping downwards to execute limit orders."
+            };
+        } else {
+            heatmapData = { magnetLevel: 0, liquidity: "ERROR", desc: "No Polygon quote data." };
+        }
 
         const mergedData = {
             gex_bias: gexBias,
